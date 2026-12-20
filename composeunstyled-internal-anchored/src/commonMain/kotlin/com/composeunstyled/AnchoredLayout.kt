@@ -22,10 +22,12 @@
 package com.composeunstyled
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -43,6 +45,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+
+/**
+ * Width of the current anchor, in pixels.
+ *
+ * Provided by [AnchoredFloatingContent] for floating content that sizes itself
+ * against the anchor. This is an implementation detail of anchored layout.
+ */
+val LocalAnchorWidthPx = staticCompositionLocalOf { 0 }
 
 @Composable
 fun AnchoredLayout(
@@ -107,19 +117,21 @@ fun AnchoredFloatingContent(
     modifier = modifier,
     content = { anchorBounds, windowSize ->
       layer {
-        AnchoredContent(
-          anchorBounds = anchorBounds,
-          windowSize = windowSize,
-          modifier = contentModifier,
-          side = side,
-          alignment = alignment,
-          sideOffset = sideOffset,
-          alignmentOffset = alignmentOffset,
-          density = density,
-          layoutDirection = layoutDirection,
-          onPlaced = onPlaced,
-          content = content,
-        )
+        CompositionLocalProvider(LocalAnchorWidthPx provides anchorBounds.width) {
+          AnchoredContent(
+            anchorBounds = anchorBounds,
+            windowSize = windowSize,
+            modifier = contentModifier,
+            side = side,
+            alignment = alignment,
+            sideOffset = sideOffset,
+            alignmentOffset = alignmentOffset,
+            density = density,
+            layoutDirection = layoutDirection,
+            onPlaced = onPlaced,
+            content = content,
+          )
+        }
       }
     },
     anchor = anchor,

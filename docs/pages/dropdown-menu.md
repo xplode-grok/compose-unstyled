@@ -148,6 +148,35 @@ UnstyledDropdownMenu(
 )
 ```
 
+### Sizing the panel to its content
+
+By default, `DropdownMenuPanel` keeps each child at the width that child measured. Set `width` to `DropdownMenuPanelWidth.WidestItem` to size the panel to its widest direct child and give every direct child that same width. The panel stays within the window width. Set `matchAnchorWidth` when the panel should be at least as wide as the anchor.
+
+An explicit width on the panel modifier still wins.
+
+```kotlin expandable
+UnstyledDropdownMenu(
+  expanded = expanded,
+  onExpandedChange = { expanded = it },
+  panel = {
+    DropdownMenuPanel(
+      width = DropdownMenuPanelWidth.WidestItem,
+      matchAnchorWidth = true,
+    ) {
+      UnstyledDropdownMenuItem(
+        onClick = { select() },
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        BasicText("A longer option label")
+      }
+    }
+  },
+  anchor = {
+    BasicText("Open menu")
+  },
+)
+```
+
 ### Animating the dropdown menu
 
 Use the `enter` and `exit` parameters on `DropdownMenuPanel` to animate the menu panel:
