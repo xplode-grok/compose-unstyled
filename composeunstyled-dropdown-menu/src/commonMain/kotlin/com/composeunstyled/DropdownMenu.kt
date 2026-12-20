@@ -64,7 +64,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -233,11 +236,24 @@ fun UnstyledDropdownMenu(
   }
 }
 
+/**
+ * How [DropdownMenuPanel] chooses its width.
+ */
+enum class DropdownMenuPanelWidth {
+  /** Keep the width the panel already measures from its incoming constraints. */
+  Incoming,
+
+  /** Size the panel to its widest direct child, then give every direct child that width. */
+  WidestItem,
+}
+
 @Composable
 fun DropdownMenuScope.DropdownMenuPanel(
   modifier: Modifier = Modifier,
   enter: EnterTransition = EnterTransition.None,
   exit: ExitTransition = ExitTransition.None,
+  width: DropdownMenuPanelWidth = DropdownMenuPanelWidth.Incoming,
+  matchAnchorWidth: Boolean = false,
   content: @Composable DropdownMenuPanelScope.() -> Unit,
 ) {
   val state = LocalDropdownMenuState.current
@@ -246,6 +262,15 @@ fun DropdownMenuScope.DropdownMenuPanel(
   val currentFocusManager = LocalFocusManager.current
   val scope = remember { DropdownMenuPanelScope() }
   var placed by remember { mutableStateOf(false) }
+  val sizesToContent = width == DropdownMenuPanelWidth.WidestItem || matchAnchorWidth
+  val anchorWidthPx = if (matchAnchorWidth) LocalAnchorWidthPx.current else 0
+  val windowMaxWidthPx = if (sizesToContent) {
+    with(LocalDensity.current) {
+      LocalWindowInfo.current.containerDpSize.width.roundToPx()
+    }
+  } else {
+    0
+  }
 
   LaunchedEffect(
     modalState,
@@ -328,6 +353,10 @@ fun DropdownMenuScope.DropdownMenuPanel(
           .onPlaced { placed = true }
           .focusRequester(menuFocusRequester)
           .focusable(),
+        width = width,
+        matchAnchorWidth = matchAnchorWidth,
+        anchorWidthPx = anchorWidthPx,
+        windowMaxWidthPx = windowMaxWidthPx,
       ) {
         scope.content()
       }
@@ -437,17 +466,47 @@ private val KeyEvent.isKeyDown: Boolean
 private fun DropdownMenuPanelLayout(
   scope: DropdownMenuPanelScope,
   modifier: Modifier,
+  width: DropdownMenuPanelWidth,
+  matchAnchorWidth: Boolean,
+  anchorWidthPx: Int,
+  windowMaxWidthPx: Int,
   content: @Composable () -> Unit,
 ) {
   Layout(
     modifier = modifier,
     content = content,
   ) { measurables, constraints ->
-    val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-    val placeables = measurables.map { it.measure(looseConstraints) }
-    val width = placeables
-      .maxOfOrNull { it.width }
-      ?.coerceIn(constraints.minWidth, constraints.maxWidth)
+    val stretchChildren = width == DropdownMenuPanelWidth.WidestItem || matchAnchorWidth
+    val stretchedPanelWidth = if (stretchChildren) {
+      val availableMaxWidth = panelAvailableMaxWidth(constraints, windowMaxWidthPx)
+      val minWidth = constraints.minWidth
+        .coerceAtLeast(if (matchAnchorWidth) anchorWidthPx else 0)
+        .coerceAtMost(availableMaxWidth)
+      val widestChild = measurables.maxOfOrNull { measurable ->
+        measurable.maxIntrinsicWidth(Constraints.Infinity)
+      } ?: 0
+      widestChild
+        .coerceAtLeast(minWidth)
+        .coerceAtMost(availableMaxWidth)
+        .coerceIn(constraints.minWidth, constraints.maxWidth)
+    } else {
+      null
+    }
+    val placeables = if (stretchedPanelWidth != null) {
+      val childConstraints = constraints.copy(
+        minWidth = stretchedPanelWidth,
+        maxWidth = stretchedPanelWidth,
+        minHeight = 0,
+      )
+      measurables.map { it.measure(childConstraints) }
+    } else {
+      val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+      measurables.map { it.measure(looseConstraints) }
+    }
+    val layoutWidth = stretchedPanelWidth
+      ?: placeables
+        .maxOfOrNull { it.width }
+        ?.coerceIn(constraints.minWidth, constraints.maxWidth)
       ?: constraints.minWidth
     val contentHeight = placeables.sumOf { it.height }
     val height = contentHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
@@ -457,7 +516,7 @@ private fun DropdownMenuPanelLayout(
 
     scope.updateItemFocusTargets(orderedFocusTargets)
 
-    layout(width, height) {
+    layout(layoutWidth, height) {
       var y = 0
       placeables.forEach { placeable ->
         placeable.placeRelative(x = 0, y = y)
@@ -465,6 +524,19 @@ private fun DropdownMenuPanelLayout(
       }
     }
   }
+}
+
+private fun panelAvailableMaxWidth(
+  constraints: Constraints,
+  windowMaxWidthPx: Int,
+): Int {
+  val constraintMax = if (constraints.hasBoundedWidth) {
+    constraints.maxWidth
+  } else {
+    Int.MAX_VALUE
+  }
+  val windowMax = if (windowMaxWidthPx > 0) windowMaxWidthPx else constraintMax
+  return minOf(constraintMax, windowMax).coerceAtLeast(constraints.minWidth)
 }
 
 private fun DropdownMenuPanelScope.updateItemFocusTargets(
